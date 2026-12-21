@@ -1,0 +1,62 @@
+name: KaliPrevSec Linux tests
+
+on:
+  push:
+    paths:
+      - "privesc_scanner.py"
+      - "prevention/**"
+      - "bin/linux-x86_64/**"
+      - ".github/workflows/prevention.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prevention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify path policy and guarded execution as a regular user
+        run: |
+          test "$(id -u)" -ne 0
+          python3 -B -m unittest discover -s prevention -v
+      - name: Validate the checked-in release and test the two binaries
+        run: |
+          (cd bin/linux-x86_64 && sha256sum -c SHA256SUMS)
+          cmp prevention/host/kaliprevsec@.service bin/linux-x86_64/kaliprevsec@.service
+          bin/linux-x86_64/kaliprevsec check --json /usr/bin/true
+          bin/linux-x86_64/kaliprevsec run /usr/bin/echo verified | grep -Fx verified
+          sudo -n timeout 40s unshare --mount --propagation private -- /usr/bin/python3 -I prevention/host/test_host.py "$PWD/bin/linux-x86_64/kaliprevsecd"
+      - name: Build Linux x86-64 executables
+        run: |
+          python3 -m venv .build-env
+          . .build-env/bin/activate
+          python3 -m pip install --disable-pip-version-check pyinstaller==6.22.3
+          sh prevention/host/build.sh
+      - name: Check the packaged CLI and systemd unit
+        run: |
+          dist/kaliprevsec check --json /usr/bin/true
+          dist/kaliprevsec run /usr/bin/cat /proc/self/status | grep -E '^NoNewPrivs:[[:space:]]+1$'
+          status=0
+          dist/kaliprevsec run /usr/bin || status=$?
+          test "$status" = 126
+          dist/kaliprevsecd --help
+          sed "s|/usr/local/sbin/kaliprevsecd|$PWD/dist/kaliprevsecd|" dist/kaliprevsec@.service > "$RUNNER_TEMP/kaliprevsec@.service"
+          systemd-analyze verify "$RUNNER_TEMP/kaliprevsec@.service"
+      - name: Verify kernel enforcement on an isolated temporary filesystem
+        run: |
+          sudo -n timeout 40s unshare --mount --propagation private -- /usr/bin/python3 -I prevention/host/test_host.py "$PWD/dist/kaliprevsecd"
+      - name: Bundle verified executables
+        run: |
+          cp prevention/host/README.md dist/
+          (cd dist && sha256sum -c SHA256SUMS && cat SHA256SUMS)
+          tar -C dist -czf KaliPrevSec-linux-x86_64.tar.gz kaliprevsec kaliprevsecd kaliprevsec@.service SHA256SUMS README.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KaliPrevSec-linux-x86_64
+          path: KaliPrevSec-linux-x86_64.tar.gz
+          if-no-files-found: error
