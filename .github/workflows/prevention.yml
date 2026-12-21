@@ -23,3 +23,56 @@ jobs:
         run: |
           test "$(id -u)" -ne 0
           python3 -B -m unittest discover -s prevention -v
+      - name: Build Linux x86-64 executables
+        run: |
+          python3 -m venv .build-env
+          . .build-env/bin/activate
+          python3 -m pip install --disable-pip-version-check pyinstaller==6.22.3
+          sh prevention/host/build.sh
+      - name: Check the packaged CLI and systemd unit
+        run: |
+          dist/kaliprevsec check --json /usr/bin/true
+          dist/kaliprevsec run /usr/bin/cat /proc/self/status | grep -E '^NoNewPrivs:[[:space:]]+1$'
+          status=0
+          dist/kaliprevsec run /usr/bin || status=$?
+          test "$status" = 126
+          dist/kaliprevsecd --help
+          sed "s|/usr/local/sbin/kaliprevsecd|$PWD/dist/kaliprevsecd|" dist/kaliprevsec@.service > "$RUNNER_TEMP/kaliprevsec@.service"
+          systemd-analyze verify "$RUNNER_TEMP/kaliprevsec@.service"
+      - name: Verify kernel enforcement on an isolated temporary filesystem
+        run: |
+          sudo -n timeout 40s unshare --mount --propagation private -- /usr/bin/python3 -I prevention/host/test_host.py "$PWD/dist/kaliprevsecd"
+      - name: Bundle verified executables
+        run: |
+          cp prevention/host/README.md dist/
+          (cd dist && sha256sum -c SHA256SUMS && cat SHA256SUMS)
+          tar -C dist -czf KaliPrevSec-linux-x86_64.tar.gz kaliprevsec kaliprevsecd kaliprevsec@.service SHA256SUMS README.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KaliPrevSec-linux-x86_64
+          path: KaliPrevSec-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  stage-binaries:
+    needs: prevention
+    if: github.repository == 'Thiruselvam80/Kaliprevsec' && github.ref == 'refs/heads/codex/kaliprevsec-launch-guard' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: KaliPrevSec-linux-x86_64
+      - name: Stage the two verified Git blobs for review without changing any refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -xzf KaliPrevSec-linux-x86_64.tar.gz kaliprevsec kaliprevsecd kaliprevsec@.service SHA256SUMS
+          sha256sum --check SHA256SUMS
+          for file in kaliprevsec kaliprevsecd; do
+            sha=$(jq -n --arg dataFile "$file" --rawfile encoded <(base64 -w0 "$file") '{encoding:"base64",content:$encoded}' | gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha)
+            test "$sha" = "$(git hash-object "$file")"
+            echo "Verified $file $sha"
+          done
