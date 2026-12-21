@@ -1,3 +1,39 @@
+# KaliPrevSec | Linux application launch guard
+
+Check a selected application from the filesystem root to its executable and
+back. The guard refuses to start the program if a component fails the
+ownership, permissions or identity checks. Only launches made through
+`run` are covered. Existing processes and direct launches are unaffected.
+
+### Try the guard
+
+Run these from the repository root as a regular Linux user with Python 3.8+
+and a mounted `/proc`. Use the Python entry point. The original compiled
+binary does not contain the guard.
+
+```sh
+python3 -I privesc_scanner.py check /usr/bin/true
+python3 -I privesc_scanner.py check --json /usr/bin/true
+python3 -I privesc_scanner.py run /usr/bin/echo "Guarded launch"
+```
+
+The policy is conservative. Every component must be owned by root and
+must deny group and other writes. Symbolic links and set-ID files are
+rejected. Use `check` to see the reason for a refusal. An ALLOW decision
+covers the path only. It cannot certify the program's behavior.
+
+[Read the policy, limits and tests](prevention/README.md)
+
+### Compatibility
+
+The Python command displays help when started without arguments. An
+unknown command exits with an error. The original scan modes remain
+separate and require an explicit mode. Their reports can contain private
+data. Keep those reports private and redact any sensitive values before
+sharing. The legacy documentation below applies only to that scanner.
+
+---
+
 # KaliPrivEsc — Linux Privilege Escalation Scanner
 
 A terminal-based security auditing tool built for Linux systems. It scans the local machine for privilege escalation risks — misconfigurations, weak permissions, exposed credentials, dangerous group memberships, and more. Designed for penetration testers, security researchers, and system administrators who want a fast, accurate, and actionable report.

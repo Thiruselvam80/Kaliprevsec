@@ -5,6 +5,20 @@ LinPEAS-grade accuracy: kernel CVEs, GTFOBins SUID, credential hunting,
 service misconfigs, NFS, Docker, capabilities, sudoers, and more.
 """
 
+# Handle prevention commands before importing or starting the legacy scanner.
+if __name__ == "__main__":
+    import runpy
+    import sys
+    from pathlib import Path
+
+    if len(sys.argv) != 2 or sys.argv[1].lower() not in {"quick", "full", "creds", "sudo"}:
+        guard = Path(__file__).resolve().parent / "prevention" / "kaliprevsec.py"
+        if not guard.is_file():
+            sys.exit("KaliPrevSec guard missing. Restore the prevention directory.")
+        guard_main = runpy.run_path(str(guard))["main"]
+        sys.exit(guard_main())
+
+
 import os, sys, stat, time, pwd, grp, re, json, signal
 import subprocess, threading, struct, socket, hashlib
 from pathlib import Path
