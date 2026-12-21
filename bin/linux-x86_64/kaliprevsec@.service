@@ -1,0 +1,26 @@
+[Unit]
+Description=KaliPrevSec executable permission guard (%i)
+Documentation=man:fanotify(7)
+After=local-fs.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/kaliprevsecd %i
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

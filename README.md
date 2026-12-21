@@ -1,36 +1,64 @@
-# KaliPrevSec | Linux application launch guard
+# KaliPrevSec | Linux execution protection
 
-Check a selected application from the filesystem root to its executable and
-back. The guard refuses to start the program if a component fails the
-ownership, permissions or identity checks. Only launches made through
-`run` are covered. Existing processes and direct launches are unaffected.
+KaliPrevSec provides a guarded launcher for individual applications and an
+optional host service for direct launches across accounts. Neither tool
+changes file modes or stops existing processes.
 
-### Try the guard
+| Component | What it checks | When it acts |
+| --- | --- | --- |
+| [kaliprevsec](prevention/README.md) | Ownership, permissions and identity of the executable and its parents in both directions | `check` reports a decision. `run` refuses unsafe launches and enables no_new_privs before executing an approved file. |
+| [kaliprevsecd](prevention/host/README.md) | The file Linux opens for execution on a watched filesystem | Audit mode logs decisions. Enforcement mode blocks group-writable, other-writable and non-root-owned set-user-ID executables for all accounts. |
 
-Run these from the repository root as a regular Linux user with Python 3.8+
-and a mounted `/proc`. Use the Python entry point. The original compiled
-binary does not contain the guard.
+## Run the standalone guard
+
+The [Linux x86-64 binaries](bin/linux-x86_64) were built and tested on
+Ubuntu 24.04. Run from the repository root as a normal user. The guard
+bundles Python and expects a mounted `/proc`.
 
 ```sh
-python3 -I privesc_scanner.py check /usr/bin/true
-python3 -I privesc_scanner.py check --json /usr/bin/true
-python3 -I privesc_scanner.py run /usr/bin/echo "Guarded launch"
+(cd bin/linux-x86_64 && sha256sum -c SHA256SUMS)
+bin/linux-x86_64/kaliprevsec check /usr/bin/true
+bin/linux-x86_64/kaliprevsec run /usr/bin/echo "Guarded launch"
 ```
 
-The policy is conservative. Every component must be owned by root and
-must deny group and other writes. Symbolic links and set-ID files are
-rejected. Use `check` to see the reason for a refusal. An ALLOW decision
-covers the path only. It cannot certify the program's behavior.
+If you prefer source, use `python3 -I privesc_scanner.py check --json /usr/bin/true`
+or `python3 -I privesc_scanner.py run /usr/bin/echo "Guarded launch"` with
+Python 3.8+. The guard requires root-owned paths and rejects symlinks,
+group or other writes and set-ID targets. Passing the path policy cannot
+certify the application's behavior.
 
-[Read the policy, limits and tests](prevention/README.md)
+## Activate host protection
 
-### Compatibility
+The service is **off until installed and started** by a Linux administrator.
+From `bin/linux-x86_64`, follow the [audit, enforcement and rollback guide](prevention/host/README.md).
+Check for false positives in audit mode first. The host policy covers direct
+execution on marked filesystems. It does not inspect files supplied as
+interpreter arguments. Use the launcher for the stricter parent checks.
 
-The Python command displays help when started without arguments. An
-unknown command exits with an error. The original scan modes remain
-separate and require an explicit mode. Their reports can contain private
-data. Keep those reports private and redact any sensitive values before
-sharing. The legacy documentation below applies only to that scanner.
+## Build and verify
+
+On Ubuntu 24.04 with a C compiler, Linux headers and python3-venv, run the
+following from the repository root. The build writes to `dist/`.
+
+```sh
+python3 -B -m unittest discover -s prevention -v
+python3 -m venv .build-env
+. .build-env/bin/activate
+python3 -m pip install pyinstaller==6.22.3
+sh prevention/host/build.sh
+```
+
+The [Linux workflow](.github/workflows/prevention.yml) also verifies the
+packaged command, validates the service unit, and tests both audit and
+enforcement on a private temporary filesystem as root and a regular user.
+
+## Legacy scanner
+
+The original `kaliprivesc` scanner remains separate from the new
+`kaliprevsec` launcher. The Python entry point shows help without arguments
+and requires an explicit scan mode. Legacy reports can contain private data.
+Keep reports private and redact sensitive values before sharing.
+The following documentation applies only to the original scanner.
 
 ---
 

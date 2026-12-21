@@ -65,7 +65,7 @@ arguments. A generic interpreter can still read other files.
 Linux `no_new_privs` restricts privilege gains during execution. Existing
 privileges and access rights remain. Do not use this as a privileged service,
 as a sandbox for untrusted code, or as a substitute for system-wide controls.
-Programs launched directly outside this command are unaffected.
+For launches outside this command, see the separate [host service](host/README.md).
 
 ## Verification
 

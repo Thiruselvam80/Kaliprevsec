@@ -38,18 +38,18 @@ def exercise(binary, root, mode):
                 if proc.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError(os.pread(log.fileno(), 8192, 0))
                 time.sleep(0.02)
-            target = root / "sample"
+            # Audit events are asynchronous. Keep each file's permissions
+            # stable until the listener has recorded the matching event.
             for uid in (0, 65534):
-                for bits in (0o755, 0o775, 0o757, 0o755):
-                    target.chmod(bits)
-                    attempt(target, uid, mode == "enforce" and bits != 0o755)
+                for name in ("normal", "group", "other", "setid", "normal"):
+                    attempt(root / name, uid, mode == "enforce" and name != "normal")
             deadline = time.monotonic() + 3
             prefix = b"BLOCK " if mode == "enforce" else b"WOULD_BLOCK "
             while True:
                 data = os.pread(log.fileno(), 8192, 0)
                 if all(
                     prefix + b"reason=" + r in data
-                    for r in (b"group-writable", b"other-writable")
+                    for r in (b"group-writable", b"other-writable", b"non-root-setuid")
                 ):
                     break
                 if time.monotonic() > deadline:
@@ -61,8 +61,7 @@ def exercise(binary, root, mode):
         finally:
             proc.terminate()
             proc.wait(timeout=5)
-    target.chmod(0o775)
-    attempt(target, 65534, False)
+    attempt(root / "group", 65534, False)
 
 
 def main(binary):
@@ -86,7 +85,17 @@ def main(binary):
             check=True,
         )
         try:
-            shutil.copyfile("/usr/bin/true", root / "sample")
+            for name, bits in (
+                ("normal", 0o755),
+                ("group", 0o775),
+                ("other", 0o757),
+                ("setid", 0o4755),
+            ):
+                target = root / name
+                shutil.copyfile("/usr/bin/true", target)
+                if name == "setid":
+                    os.chown(target, 65534, 65534)
+                target.chmod(bits)
             for mode in ("audit", "enforce"):
                 exercise(binary, root, mode)
         finally:
